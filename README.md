@@ -38,7 +38,7 @@ Live at **https://aaa628.fishing**, served by GitHub Pages from this repository.
 
 ## Visitor counter
 
-The eye badge in the footer (and the Visitors row in the menu) counts unique devices using [Abacus](https://abacus.jasoncameron.dev), a free counter API with no account. A browser's first visit to aaa628.fishing adds 1 and stores `aaa628-counted` in localStorage; later visits only read the number. Other hosts (local copies, previews) only read it. If the service is unreachable the badge stays hidden. Counter key: `aaa628-fishing/visitors`.
+The eye badge in the footer (and the Visitors row in the menu) counts unique devices using [Abacus](https://abacus.jasoncameron.dev), a free counter API with no account. A browser's first visit to aaa628.fishing adds 1 and stores `aaa628-counted` in localStorage; later visits only read the number. Other hosts (local copies, previews) only read it. The service is free and sometimes slow, so the site caches the last number it saw (`aaa628-visits` in localStorage) and shows it straight away, gives every request a timeout, retries a failed read, then falls back to the `/info` endpoint. It never shows a placeholder 0, and the badge stays hidden only if no number has ever loaded. Counter key: `aaa628-fishing/visitors`. The live total is at https://abacus.jasoncameron.dev/info/aaa628-fishing/visitors. Abacus deletes a key after about six months with no visits; every visit resets that clock.
 
 ## Profile-card avatars
 

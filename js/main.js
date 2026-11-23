@@ -731,43 +731,75 @@
      Uses Abacus (abacus.jasoncameron.dev), a free counter API: no account, no cookies, nothing
      personal is sent. The first visit from a browser adds 1 and remembers that in localStorage;
      later visits only read the number. Only the live domain counts, so previews and local copies
-     never inflate it. */
+     never inflate it.
+     The service's read endpoint is sometimes slow or briefly down, so: the last number this
+     browser saw is cached and shown straight away, every request has a timeout, a failed read
+     retries once and then falls back to the /info endpoint, and a 0 is never shown as a
+     placeholder. The badge stays hidden only if no number has ever been seen. */
   (function () {
     var wraps = document.querySelectorAll("[data-visits-wrap]");
-    if (!wraps.length || !window.fetch) return;
+    if (!wraps.length) return;
     var API = "https://abacus.jasoncameron.dev", KEY = "aaa628-fishing/visitors";
+    var CACHE = "aaa628-visits", FLAG = "aaa628-counted";
     var live = /(^|\.)aaa628\.fishing$/.test(location.hostname);
-    var counted = false;
-    try { counted = localStorage.getItem("aaa628-counted") === "1"; } catch (e) {}
-    var url = API + (live && !counted ? "/hit/" : "/get/") + KEY;
-    fetch(url, { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-      .then(function (d) {
-        var n = Number(d && d.value);
-        if (!isFinite(n) || n < 0) return;
-        if (live && !counted) { try { localStorage.setItem("aaa628-counted", "1"); } catch (e) {} }
-        var fmt = function (v) { return Math.round(v).toLocaleString("en-US"); };
-        wraps.forEach(function (w) { w.hidden = false; });
-        // count up the first time each number scrolls into view
-        document.querySelectorAll("[data-visits]").forEach(function (el) {
-          var run = function () {
-            if (reduceMotion.matches || n < 2) { el.textContent = fmt(n); return; }
-            var t0 = performance.now(), dur = 1200;
-            (function step(now) {
-              var p = Math.min(1, (now - t0) / dur);
-              el.textContent = fmt(n * (1 - Math.pow(1 - p, 3)));
-              if (p < 1) requestAnimationFrame(step);
-            })(t0);
-          };
-          if ("IntersectionObserver" in window) {
-            var io2 = new IntersectionObserver(function (es) {
-              if (es[0].isIntersecting) { io2.disconnect(); run(); }
-            });
-            io2.observe(el);
-          } else run();
+    var store = function (k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+    var counted = store(FLAG) === "1";
+    var shown = 0;                       // number currently on screen (0 = nothing yet)
+    var fmt = function (v) { return Math.round(v).toLocaleString("en-US"); };
+    var els = document.querySelectorAll("[data-visits]");
+
+    // count from what is on screen to n, the first time each number is in view
+    var show = function (n, animate) {
+      if (!(n > 0) || n <= shown) return;
+      var from = shown;
+      shown = n;
+      store(CACHE, String(n));
+      wraps.forEach(function (w) { w.hidden = false; });
+      els.forEach(function (el) {
+        if (!animate || reduceMotion.matches || n - from < 2 || !("IntersectionObserver" in window)) { el.textContent = fmt(n); return; }
+        el.textContent = fmt(n);  // real number until it scrolls into view, then count up to it
+        var run = function () {
+          var t0 = performance.now(), dur = 1200;
+          (function step(now) {
+            var p = Math.min(1, (now - t0) / dur);
+            el.textContent = fmt(from + (n - from) * (1 - Math.pow(1 - p, 3)));
+            if (p < 1 && shown === n) requestAnimationFrame(step);
+            else el.textContent = fmt(shown);
+          })(t0);
+        };
+        var io2 = new IntersectionObserver(function (es) {
+          if (es[0].isIntersecting) { io2.disconnect(); run(); }
         });
-      })
-      .catch(function () { /* service unreachable or counter not created yet: keep it hidden */ });
+        io2.observe(el);
+      });
+    };
+
+    var cached = Number(store(CACHE));
+    if (cached > 0) show(cached, false);
+    if (!window.fetch) return;
+
+    var get = function (path, ms) {
+      var ctl = window.AbortController ? new AbortController() : null;
+      var timer = ctl && setTimeout(function () { ctl.abort(); }, ms);
+      return fetch(API + path + KEY, { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { clearTimeout(timer); return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (d) {
+          var n = Number(d && d.value);
+          return isFinite(n) && n > 0 ? n : Promise.reject("bad value");
+        }, function (e) { clearTimeout(timer); return Promise.reject(e); });
+    };
+    var read = function () {
+      return get("/get/", 9000)
+        .catch(function () { return get("/info/", 9000); })
+        .catch(function () { return get("/get/", 15000); });
+    };
+
+    var job;
+    if (live && !counted) {
+      // a failed hit is retried on the next visit, since the flag is only set on success
+      job = get("/hit/", 12000).then(function (n) { store(FLAG, "1"); return n; }, read);
+    } else job = read();
+    job.then(function (n) { show(n, !cached); }).catch(function () { /* keep the cached number */ });
   })();
 
   /* ---------- Discord: copy the username ---------- */
