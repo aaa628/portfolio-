@@ -298,6 +298,13 @@
     var word = (el.getAttribute("data-word") || "").toUpperCase();
     var frag = document.createDocumentFragment();
     for (var i = 0; i < word.length; i++) {
+      if (word[i] === " ") {
+        // a fixed gap between words (a plain space would collapse inside the flex row)
+        var gap = document.createElement("span");
+        gap.className = "ch-gap";
+        frag.appendChild(gap);
+        continue;
+      }
       var ch = document.createElement("span");
       ch.className = "ch is-intro";
       ch.addEventListener("animationend", function (e) {
